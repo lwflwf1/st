@@ -1,5 +1,5 @@
 VERSION = 0.9.3
-PREFIX = /home/lwflwf1/st-build/prefix
+PREFIX ?= $(CURDIR)/prefix
 APPPREFIX = ${PREFIX}/share/applications
 MANPREFIX = ${PREFIX}/share/man
 X11INC = ${PREFIX}/include
@@ -11,4 +11,4 @@ CPPFLAGS = -D_DEFAULT_SOURCE -D_BSD_SOURCE -D_XOPEN_SOURCE=700 -D_POSIX_C_SOURCE
 STCFLAGS = -static -O2 -I${X11INC} ${INCS} ${CPPFLAGS}
 STLDFLAGS = -static -L${X11LIB} ${LIBS}
 CC = musl-gcc
-AR = musl-ar
+AR = ar

@@ -13,3 +13,7 @@ st-*.tar.gz
 
 # backup editor files
 *~
+
+# build outputs (managed by build.sh / build-deps.sh)
+/prefix/
+/tarballs/
