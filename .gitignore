@@ -1,0 +1,15 @@
+# generated at build time
+config.h
+st
+st-*.tar.gz
+
+# build artifacts
+*.o
+*.a
+
+# patch leftovers
+*.rej
+*.orig
+
+# backup editor files
+*~
