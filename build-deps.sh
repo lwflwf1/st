@@ -36,7 +36,7 @@ fetch() {
     echo "  (cached) $f"
   else
     echo "  downloading $url"
-    wget -q -O "$f" "$url" || die "download $url"
+    wget -q -L -O "$f" "$url" || die "download $url"
   fi
 }
 
@@ -78,7 +78,7 @@ make install || die "zlib install"
 popd >/dev/null
 # xorgproto supersedes xproto/kbproto/inputproto/renderproto and provides the
 # X11 extension headers (incl. XI.h needed by libX11's XKB code).
-autotools "https://www.x.org/releases/individual/proto/xorgproto-2023.2.tar.gz" "xorgproto-2023.2"
+autotools "https://xorg.freedesktop.org/archive/individual/proto/xorgproto-2023.2.tar.gz" "xorgproto-2023.2"
 autotools "https://www.x.org/releases/individual/lib/xtrans-1.5.1.tar.gz" "xtrans-1.5.1"
 autotools "https://xcb.freedesktop.org/dist/xcb-proto-1.17.0.tar.gz" "xcb-proto-1.17.0"
 
