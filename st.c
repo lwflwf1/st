@@ -2047,16 +2047,16 @@ tsetattr(const int *attr, int l)
 			break;
 		case 49: /* set background color to default */
 			term.c.attr.bg = defaultbg;
-					/* fall through to set ucolor */
-			/* This starts a sequence to change the color of
-			 * "underline" pixels. We don't support that and
-			 * instead eat up a following "5;n" or "2;r;g;b". */
-			tdefcolor(attr, &i, l);
-					/* fall through to set ucolor */
-			term.c.attr.ucolor[0] = csiescseq.carg[i][1];
-			term.c.attr.ucolor[1] = csiescseq.carg[i][2];
-			term.c.attr.ucolor[2] = csiescseq.carg[i][3];
-			term.c.attr.mode ^= ATTR_DIRTYUNDERLINE;
+			break;
+		case 58:
+			if (csiescseq.carg[i][0] >= 0) {
+				term.c.attr.ucolor[0] = csiescseq.carg[i][1];
+				term.c.attr.ucolor[1] = csiescseq.carg[i][2];
+				term.c.attr.ucolor[2] = csiescseq.carg[i][3];
+				term.c.attr.mode ^= ATTR_DIRTYUNDERLINE;
+			} else if (i + 1 < l) {
+				tdefcolor(attr, &i, l);
+			}
 			break;
 		case 59:
 			term.c.attr.ucolor[0] = -1;
