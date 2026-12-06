@@ -517,3 +517,10 @@ unsigned int scrollback_lines = 5000;
 static unsigned int selectionfg = 7;
 static unsigned int selectionbg = 260;
 static unsigned int ignoreselfg = 0;
+
+/* Undercurl style (see x.c). Curly draws regular arcs below the baseline;
+ * Spiky ties its wavelength to the amplitude; Capped is a pointed wave. */
+#define UNDERCURL_CURLY 0
+#define UNDERCURL_SPIKY 1
+#define UNDERCURL_CAPPED 2
+#define UNDERCURL_STYLE UNDERCURL_SPIKY
