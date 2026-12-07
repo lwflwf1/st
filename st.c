@@ -118,6 +118,13 @@ typedef struct {
 	int alt;
 } Selection;
 
+/* Kitty keyboard protocol flag stack, one per screen. */
+#define KBD_STACK_MAX 8
+typedef struct {
+	unsigned char flags[KBD_STACK_MAX];
+	int top;
+} KeyStack;
+
 /* Internal representation of the screen */
 typedef struct {
 	int row;      /* nb row */
@@ -139,6 +146,7 @@ typedef struct {
 	int icharset; /* selected charset for sequence */
 	int *tabs;
 	Rune lastc;   /* last printed char outside of sequence, 0 if control */
+	KeyStack kbd[2]; /* kitty keyboard flags: [0] main, [1] alternate */
 } Term;
 
 /* CSI Escape sequence structs */
@@ -172,6 +180,7 @@ static void ttywriteraw(const char *, size_t);
 
 static void csidump(void);
 static void csihandle(void);
+static void kittyhandle(void);
 static void readcolonargs(char **, int, int[][CAR_PER_ARG]);
 static void csiparse(void);
 static void csireset(void);
@@ -620,6 +629,13 @@ int
 tisaltscreen(void)
 {
 	return IS_SET(MODE_ALTSCREEN);
+}
+
+int
+tkbdflags(void)
+{
+	KeyStack *s = &term.kbd[IS_SET(MODE_ALTSCREEN) ? 1 : 0];
+	return s->flags[s->top];
 }
 
 #include <time.h>
@@ -1510,6 +1526,7 @@ treset(void)
 	term.top = 0;
 	term.bot = term.row - 1;
 	term.mode = MODE_WRAP|MODE_UTF8;
+	memset(term.kbd, 0, sizeof(term.kbd));
 	memset(term.trantbl, CS_USA, sizeof(term.trantbl));
 	term.charset = 0;
 
@@ -1780,6 +1797,58 @@ readcolonargs(char **p, int cursor, int params[][CAR_PER_ARG])
 		params[cursor][i] = strtol(*p, &np, 10);
 		*p = np;
 		i++;
+	}
+}
+
+/* Handle kitty keyboard protocol sequences: CSI ? u (query),
+ * CSI > flags u (push), CSI < n u (pop), CSI = flags ; mode u (set). */
+void
+kittyhandle(void)
+{
+	KeyStack *s = &term.kbd[IS_SET(MODE_ALTSCREEN) ? 1 : 0];
+	char prefix = csiescseq.buf[0];
+	int arg[4] = { 0 }, narg = 0, i = 1, v, n;
+	char buf[16];
+
+	while (i < csiescseq.len - 1 && narg < (int)LEN(arg)) {
+		v = 0;
+		while (i < csiescseq.len - 1 && BETWEEN(csiescseq.buf[i], '0', '9'))
+			v = v * 10 + (csiescseq.buf[i++] - '0');
+		arg[narg++] = v;
+		if (i < csiescseq.len - 1 && csiescseq.buf[i] == ';')
+			i++;
+		else
+			break;
+	}
+
+	v = MAX(arg[0], 0) & KBD_SUPPORTED;
+
+	switch (prefix) {
+	case '?': /* query current flags */
+		n = snprintf(buf, sizeof buf, "\033[?%du", s->flags[s->top]);
+		ttywrite(buf, n, 0);
+		break;
+	case '>': /* push */
+		if (s->top == (int)LEN(s->flags) - 1)
+			memmove(s->flags, s->flags + 1, s->top);
+		else
+			s->top++;
+		s->flags[s->top] = v;
+		break;
+	case '<': /* pop */
+		v = MAX(1, arg[0]);
+		if (v > s->top)
+			s->flags[s->top = 0] = 0;
+		else
+			s->top -= v;
+		break;
+	case '=': /* set: mode 1 replace, 2 or, 3 and-not */
+		switch (narg < 2 ? 1 : arg[1]) {
+		case 1: s->flags[s->top] = v; break;
+		case 2: s->flags[s->top] |= v; break;
+		case 3: s->flags[s->top] &= ~v; break;
+		}
+		break;
 	}
 }
 
@@ -3398,8 +3467,13 @@ check_control_code:
 					|| csiescseq.len >= \
 					sizeof(csiescseq.buf)-1) {
 				term.esc = 0;
-				csiparse();
-				csihandle();
+				if (u == 'u' && csiescseq.len > 1 &&
+				    strchr("?><=", csiescseq.buf[0])) {
+					kittyhandle();
+				} else {
+					csiparse();
+					csihandle();
+				}
 			}
 			return;
 		} else if (term.esc & ESC_UTF8) {

@@ -110,7 +110,14 @@ void sendbreak(const Arg *);
 void toggleprinter(const Arg *);
 void copyurl(const Arg *);
 
+/* kitty keyboard protocol flags (only disambiguate is implemented) */
+enum {
+	KBD_DISAMBIGUATE = 1,
+	KBD_SUPPORTED = KBD_DISAMBIGUATE,
+};
+
 int tisaltscreen(void);
+int tkbdflags(void);
 int tattrset(int);
 void tnew(int, int);
 void tresize(int, int);

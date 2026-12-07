@@ -2508,13 +2508,81 @@ kmap(KeySym k, uint state)
 	return NULL;
 }
 
+static unsigned
+kkmods(unsigned state)
+{
+	unsigned m = 0;
+
+	if (state & ShiftMask)
+		m |= 1;
+	if (state & Mod1Mask)
+		m |= 2;
+	if (state & ControlMask)
+		m |= 4;
+	if (state & Mod4Mask)
+		m |= 8;
+	return m;
+}
+
+static int
+keysymcp(KeySym ks)
+{
+	if (ks >= 0x20 && ks <= 0x7e)
+		return (int)ks;
+	if (ks >= 0xa0 && ks <= 0xff)
+		return (int)ks;
+	if ((ks & 0xff000000) == 0x01000000)
+		return (int)(ks & 0xffffff);
+	return 0;
+}
+
+/* Encode a key for the kitty keyboard protocol. Returns bytes written to
+ * `out`, or 0 to fall through to the legacy path. */
+static int
+kkencode(XKeyEvent *e, KeySym ksym, const char *text, int len, char *out, size_t size)
+{
+	unsigned mods;
+	KeySym base;
+	int cp;
+
+	if (!(tkbdflags() & KBD_DISAMBIGUATE))
+		return 0;
+
+	mods = kkmods(e->state);
+
+	if (ksym == XK_Escape)
+		return mods ? snprintf(out, size, "\033[27;%du", mods + 1)
+			    : snprintf(out, size, "\033[27u");
+
+	if (ksym == XK_Return || ksym == XK_Tab || ksym == XK_ISO_Left_Tab ||
+	    ksym == XK_BackSpace) {
+		if (!mods)
+			return 0;
+		cp = ksym == XK_Return ? 13 : ksym == XK_BackSpace ? 127 : 9;
+		return snprintf(out, size, "\033[%d;%du", cp, mods + 1);
+	}
+
+	if (!(mods & (2 | 4)))
+		return 0;
+
+	/* A real text commit (IME / AltGr) wins over CSI u. */
+	if (len > 0 && (unsigned char)text[0] > 0x7f)
+		return 0;
+
+	base = XkbKeycodeToKeysym(xw.dpy, e->keycode,
+				 XkbGroupForCoreState(e->state), 0);
+	if (base == NoSymbol || !(cp = keysymcp(base)))
+		return 0;
+	return snprintf(out, size, "\033[%d;%du", cp, mods + 1);
+}
+
 void
 kpress(XEvent *ev)
 {
 	XKeyEvent *e = &ev->xkey;
 	KeySym ksym = NoSymbol;
-	char buf[64], *customkey;
-	int len;
+	char buf[64], *customkey, kk[64];
+	int len, kkn;
 	Rune c;
 	Status status;
 	Shortcut *bp;
@@ -2541,6 +2609,12 @@ kpress(XEvent *ev)
 			bp->func(&(bp->arg));
 			return;
 		}
+	}
+
+	/* 1b. kitty keyboard protocol (only once the app requested it) */
+	if ((kkn = kkencode(e, ksym, buf, len, kk, sizeof kk)) > 0) {
+		ttywrite(kk, kkn, 1);
+		return;
 	}
 
 	/* 2. custom keys from config.h */
