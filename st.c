@@ -261,6 +261,7 @@ static const Rune utfmax[UTF_SIZ + 1] = {0x10FFFF, 0x7F, 0x7FF, 0xFFFF, 0x10FFFF
 typedef struct
 {
 	Line *buf;       /* ring of Line pointers */
+	int *width;      /* allocated width of each Line, parallel to buf */
 	int cap;         /* max number of lines */
 	int len;         /* current number of valid lines (<= cap) */
 	int head;        /* physical index of logical oldest (valid when len>0) */
@@ -303,13 +304,16 @@ sb_init(int lines)
 {
 	int i;
 
-	sb.buf  = xmalloc(sizeof(Line) * lines);
-	sb.cap  = lines;
-	sb.len  = 0;
-	sb.head = 0;
-	sb.base = 0;
-	for (i = 0; i < sb.cap; i++)
+	sb.buf   = xmalloc(sizeof(Line) * lines);
+	sb.width = xmalloc(sizeof(int) * lines);
+	sb.cap   = lines;
+	sb.len   = 0;
+	sb.head  = 0;
+	sb.base  = 0;
+	for (i = 0; i < sb.cap; i++) {
 		sb.buf[i] = NULL;
+		sb.width[i] = 0;
+	}
 
 	sb.view_offset = 0;
 	sb.max_width = 0;
@@ -333,11 +337,13 @@ sb_push(Line line)
 	if (sb.len < sb.cap) {
 		tail = sb_phys_index(sb.len);
 		sb.buf[tail] = copy;
+		sb.width[tail] = term.col;
 		sb.len++;
 	} else {
 		/* We might've just evicted the widest line... */
 		free(sb.buf[sb.head]);
 		sb.buf[sb.head] = copy;
+		sb.width[sb.head] = term.col;
 		sb.head = (sb.head + 1) % sb.cap;
 		sb.base++;
 	}
@@ -347,13 +353,32 @@ sb_push(Line line)
 		sb.max_width = width;
 }
 
+/* Return line idx padded to term.col columns.  Lines are allocated at the
+ * width they were pushed at, so after growing the terminal the oldest ones
+ * are narrower than term.col; everything that reads or copies term.col
+ * cells from them (reflow, rendering) must not run past their end. */
 static Line
-sb_get(int idx)
+sb_ensure_width(int idx)
 {
-	/* idx is logical: 0..sb.len-1 */
-	if (idx < 0 || idx >= sb.len)
-		return NULL;
-	return sb.buf[sb_phys_index(idx)];
+	int p = sb_phys_index(idx);
+	int j;
+	Line line = sb.buf[p];
+
+	if (sb.width[p] >= term.col)
+		return line;
+
+	line = xrealloc(line, term.col * sizeof(Glyph));
+	for (j = sb.width[p]; j < term.col; j++) {
+		line[j] = (Glyph){
+			.fg = defaultfg,
+			.bg = defaultbg,
+			.decor = DECOR_DEFAULT_COLOR,
+			.u = ' ',
+		};
+	}
+	sb.buf[p] = line;
+	sb.width[p] = term.col;
+	return line;
 }
 
 static void
@@ -425,7 +450,7 @@ sb_resize(int col)
 
 	for (i = 0; i < sb.len; i++) {
 		/* Unwrap: Accumulate physical lines into one logical line. */
-		line = sb_get(i);
+		line = sb_ensure_width(i);
 		is_wrapped = (line[term.col - 1].mode & ATTR_WRAP);
 		if (logical_len + term.col > logical_cap) {
 			logical_cap *= 2;
@@ -459,8 +484,7 @@ sb_resize(int col)
 		while (cursor < logical_len) {
 			nl = xmalloc(col * sizeof(Glyph));
 			for (j = 0; j < col; j++) {
-				nl[j].fg = defaultfg;
-				nl[j].bg = defaultbg;
+				nl[j] = term.c.attr;
 				nl[j].mode = 0;
 				nl[j].u = ' ';
 			}
@@ -485,10 +509,12 @@ sb_resize(int col)
 			if (new_len < sb.cap) {
 				tail = (new_head + new_len) % sb.cap;
 				new_buf[tail] = nl;
+				sb.width[tail] = col;
 				new_len++;
 			} else {
 				free(new_buf[new_head]);
 				new_buf[new_head] = nl;
+				sb.width[new_head] = col;
 				new_head = (new_head + 1) % sb.cap;
 				new_base++;
 			}
@@ -524,7 +550,8 @@ sb_pop_screen(int loaded, int new_cols)
 		p = sb_phys_index(start_logical + i);
 		line = sb.buf[p];
 
-		memcpy(term.line[i], line, new_cols * sizeof(Glyph));
+		memcpy(term.line[i], line,
+		       MIN(new_cols, sb.width[p]) * sizeof(Glyph));
 
 		free(line);
 		sb.buf[p] = NULL;
@@ -606,7 +633,7 @@ renderline(int y)
 		return emptyline();
 
 	if (v < sb.len)
-		return sb_get(v);
+		return sb_ensure_width(v);
 
 	/* past scrollback -> into current screen */
 	v -= sb.len;
@@ -3658,7 +3685,10 @@ tresize(int col, int row)
 		}
 		/* Optimization: Only reflow if content doesn't fit in new width.
 		 * This avoids expensive reflow operations when resizing doesn't
-		 * affect line wrapping (e.g., when terminal is wide enough). */
+		 * affect line wrapping (e.g., when terminal is wide enough).
+		 * Lines in the ring can be narrower than term.col (they were
+		 * pushed at a smaller width); sb_ensure_width() pads those
+		 * before anything reads term.col cells from them. */
 		if (col > term.col) {
 			/* Growing: Only reflow if history was wrapped at old width */
 			needs_reflow = sb.max_width >= term.col;

@@ -1943,36 +1943,42 @@ xdrawglyphfontspecs(const XftGlyphFontSpec *specs, Glyph base, int len, int x, i
 	r.width = width;
 	XftDrawSetClipRectangles(xw.draw, winx, winy, &r, 1);
 
-	/* Decoration color. */
-	Color decor;
-	uint32_t decorcolor = tgetdecorcolor(&base);
-	if (decorcolor == DECOR_DEFAULT_COLOR) {
-		decor = *fg;
-	} else if (IS_TRUECOL(decorcolor)) {
-		colfg.alpha = 0xffff;
-		colfg.red = TRUERED(decorcolor);
-		colfg.green = TRUEGREEN(decorcolor);
-		colfg.blue = TRUEBLUE(decorcolor);
-		XftColorAllocValue(xw.dpy, xw.vis, xw.cmap, &colfg, &decor);
-	} else {
-		decor = dc.col[decorcolor];
-	}
-	decor.color.alpha = 0xffff;
-	decor.pixel |= 0xff << 24;
-
 	/* Float thickness, used as a base to compute other values. */
 	float fthick = dc.font.height / 18.0;
 	/* Integer thickness in pixels. Must not be 0. */
 	int thick = MAX(1, roundf(fthick));
-	/* The default gap between the baseline and a single underline. */
-	int gap = roundf(fthick * 2);
-	/* The total thickness of a double underline. */
-	int doubleh = thick * 2 + ceilf(fthick * 0.5);
-	/* The total thickness of an undercurl. */
-	int curlh = thick * 2 + roundf(fthick * 0.75);
 
 	/* Render the underline before the glyphs. */
 	if (base.mode & ATTR_UNDERLINE) {
+		/* Decoration color. */
+		Color decor;
+		uint32_t decorcolor = tgetdecorcolor(&base);
+		if (decorcolor == DECOR_DEFAULT_COLOR) {
+			decor = *fg;
+		} else if (IS_TRUECOL(decorcolor)) {
+			colfg.alpha = 0xffff;
+			colfg.red = TRUERED(decorcolor);
+			colfg.green = TRUEGREEN(decorcolor);
+			colfg.blue = TRUEBLUE(decorcolor);
+			XftColorAllocValue(xw.dpy, xw.vis, xw.cmap, &colfg,
+					   &decor);
+		} else if (decorcolor < (uint32_t)dc.collen) {
+			decor = dc.col[decorcolor];
+		} else {
+			/* Garbage/unknown decoration color: don't index
+			 * past the color table. */
+			decor = *fg;
+		}
+		decor.color.alpha = 0xffff;
+		decor.pixel |= 0xff << 24;
+
+		/* Gap between the baseline and a single underline: one pixel,
+		 * same as the old st behaviour. */
+		int gap = 1;
+		/* The total thickness of a double underline. */
+		int doubleh = thick * 2 + ceilf(fthick * 0.5);
+		/* The total thickness of an undercurl. */
+		int curlh = thick * 2 + roundf(fthick * 0.75);
 		uint32_t style = tgetdecorstyle(&base);
 		int liney = winy + dc.font.ascent + gap;
 		/* Adjust liney to guarantee that a single underline fits. */
@@ -1990,8 +1996,9 @@ xdrawglyphfontspecs(const XftGlyphFontSpec *specs, Glyph base, int len, int x, i
 			xdrawunderdashed(xw.draw, &decor, winx, liney, width,
 					 wavelen, 0.65, thick);
 		} else if (style == UNDERLINE_CURLY) {
-			liney -= MAX(0, liney + curlh - (winy + win.ch));
-			xdrawundercurl(xw.draw, &decor, winx, liney, width,
+			int curly = liney + 1;
+			curly -= MAX(0, curly + curlh - (winy + win.ch));
+			xdrawundercurl(xw.draw, &decor, winx, curly, width,
 				       curlh, thick);
 		} else {
 			XftDrawRect(xw.draw, &decor, winx, liney, width, thick);

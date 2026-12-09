@@ -3836,6 +3836,9 @@ static int gr_deletion_callback(void *data, Glyph *gp) {
 	// Otherwise just erase the cell.
 	gp->mode = 0;
 	gp->u = ' ';
+	gp->fg = defaultfg;
+	gp->bg = defaultbg;
+	gp->decor = DECOR_DEFAULT_COLOR;
 	return 1;
 }
 
